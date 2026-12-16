@@ -1,0 +1,58 @@
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const fs = require("node:fs");
+const path = require("node:path");
+const script = new vm.Script(fs.readFileSync(path.join(__dirname, "../app/src/main/assets/electricity.js"), "utf8"));
+const project = "/CloudPayment/bill/selectPayProject.do";
+const type = "/CloudPayment/bill/type.do";
+const origin = "https://h5cloud.17wanxiao.com:18443";
+const clicks = [];
+function node(innerText, form = false) {
+    return { innerText, getClientRects: () => [1], closest: () => form, click: () => clicks.push(innerText) };
+}
+const elements = [node("预付费"), node("宿舍购电"), node("立即支付"), node("选择房间")];
+const document = { readyState: "complete", title: "宿舍购电", body: {}, querySelectorAll: () => elements };
+const context = vm.createContext({window: {}, document});
+function visit(text, pathname = project, host = origin) {
+    document.body.innerText = text;
+    context.location = {origin: host, pathname};
+    return script.runInContext(context);
+}
+visit("预付费", type);
+visit("预付费", type);
+visit("宿舍购电", type);
+assert.deepEqual(clicks, ["预付费", "宿舍购电"]);
+context.window = {};
+elements[1] = node("宿舍购电", true);
+visit("宿舍购电", type);
+assert.equal(visit("暂无，敬请期待", type), "unavailable");
+const sample = "缴费房间：测试楼-房间403\n剩余电量 27.0 度\n快捷选择历史缴费房间\n测试楼-房间404\n缴费金额 20元\n校园卡余额 88元";
+assert.equal(visit(sample).trim(), "房间：测试楼-房间403\n剩余电量 27.0 度");
+assert.equal(visit(sample.replace("测试楼-房间403", "请选择房间")), null);
+assert.equal(visit(sample, project, "https://example.org"), null);
+assert.equal(visit(sample, "/checkout"), null);
+assert.equal(visit("缴费房间：房间403\n缴费金额 20元"), null);
+assert.match(visit(sample + "\n电费余额 12元"), /电费余额 12元/);
+assert.deepEqual(clicks, ["预付费", "宿舍购电"]);
+context.previousRoom = "测试楼-房间403";
+const history = node(context.previousRoom);
+history.contains = other => other === history;
+elements.push(history);
+const choose = "宿舍购电\n缴费房间：请选择房间\n快捷选择历史缴费房间\n测试楼-房间403";
+visit(choose);
+visit(choose);
+assert.deepEqual(clicks, ["预付费", "宿舍购电", "测试楼-房间403"]);
+context.window = {};
+context.previousRoom = "其他楼-房间403";
+visit(choose);
+assert.equal(clicks.length, 3);
+context.previousRoom = history.innerText;
+const duplicate = node(history.innerText);
+duplicate.contains = other => other === duplicate;
+elements.push(duplicate);
+visit(choose);
+assert.equal(clicks.length, 3);
+elements.pop();
+visit(choose, "/CloudPayment/user/pay.do");
+assert.equal(clicks.length, 3);
+console.log("Electricity catalog, exact room and reading checks passed");

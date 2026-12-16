@@ -1,0 +1,31 @@
+name: 报告问题
+description: 说明如何复现公开版中的问题
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: 请先搜索已有反馈。内容会公开显示，请勿上传个人信息、验证码、登录链接、缴费配置或未经脱敏的日志。
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本
+      description: 可在设置的「关于我们」中查看
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android 版本
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从哪个页面开始，依次点了什么？
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 实际结果与预期结果
+    validations:
+      required: true

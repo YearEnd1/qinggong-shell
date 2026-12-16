@@ -1,0 +1,20 @@
+name: 功能建议
+description: 提出希望改进的校园使用体验
+title: "[建议] "
+body:
+  - type: markdown
+    attributes:
+      value: 内容会公开显示。请勿填写学号、手机号、个人链接或其他敏感信息。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 你在什么情况下遇到了不便？
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 希望如何改进
+    validations:
+      required: true
