@@ -32,6 +32,18 @@
 
 包名为 `org.miniworks.qinggong.kt.shell`。测试包输出到 `app/build/outputs/apk/shell/compact/app-shell-compact.apk`。Compact 使用开发签名，仅供本地测试。分发构建请使用 Release 和自己的签名密钥，勿提交密钥文件。
 
+正式分发使用 `shellRelease`，并把自有签名密钥放在仓库外，通过环境变量传入。缺少这些环境变量时仍可构建未签名 Release：
+
+```sh
+export QINGGONG_RELEASE_STORE_FILE=/path/to/qinggong-release.p12
+export QINGGONG_RELEASE_STORE_PASSWORD=...
+export QINGGONG_RELEASE_KEY_ALIAS=...
+export QINGGONG_RELEASE_KEY_PASSWORD=...
+./gradlew :app:testShellDebugUnitTest :app:assembleShellRelease
+```
+
+签名后的 APK 位于 `app/build/outputs/apk/shell/release/`。密钥及其密码请离线备份，不要提交到 GitHub 或放进 Release。
+
 `tools/check-*.cjs` 提供离线页面测试。部分用例需要 Node.js、playwright-core 和 Chrome，使用 `CHROME_PATH` 指定浏览器。PowerShell 7 下可运行 `./tools/check-package.ps1 -Apk <文件路径>` 检查 APK 签名、对齐和常见敏感标记。
 
 ## 版本与许可

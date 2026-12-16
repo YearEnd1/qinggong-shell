@@ -4,6 +4,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Release signing material is supplied through environment variables and is
+// never stored in this public repository.
+val releaseStoreFile = System.getenv("QINGGONG_RELEASE_STORE_FILE")
+val releaseStorePassword = System.getenv("QINGGONG_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = System.getenv("QINGGONG_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("QINGGONG_RELEASE_KEY_PASSWORD")
+
 android {
     namespace = "org.miniworks.qinggong.kt"
     compileSdk = 35
@@ -12,8 +19,8 @@ android {
         applicationId = "org.miniworks.qinggong.kt"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
     }
     buildFeatures {
         compose = true
@@ -27,11 +34,25 @@ android {
             resValue("string", "app_name", "轻·zzuli")
         }
     }
+    signingConfigs {
+        if (
+            releaseStoreFile != null && releaseStorePassword != null &&
+            releaseKeyAlias != null && releaseKeyPassword != null
+        ) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
         // Local test package only. Distribution builds use release and a separate signing key.
         create("compact") {
