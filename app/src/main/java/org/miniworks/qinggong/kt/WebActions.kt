@@ -103,11 +103,130 @@ internal const val ACCOUNT_STYLE = """(() => {
     document.head.appendChild(style);
 })()"""
 
+// Keep a single palette per document. Chromium's automatic darkening can be
+// disabled by the page or the provider and cannot reliably be undone in place.
 internal fun webAppearance(dark: Boolean) = """(() => {
     const root = document.documentElement;
     if (!root || location.protocol !== 'https:') return;
     const site = location.hostname;
-    if (!(site.endsWith('.zzuli.edu.cn') || ['zzzh.net.cn','h5cloud.17wanxiao.com','ecardh5.17wanxiao.com'].includes(site))) return;
-    root.toggleAttribute('data-campus-dark', $dark);
-    root.style.colorScheme = $dark ? 'dark' : 'only light';
+    if (!(site === 'zzuli.edu.cn' || site.endsWith('.zzuli.edu.cn') ||
+          ['zzzh.net.cn','h5cloud.17wanxiao.com','ecardh5.17wanxiao.com'].includes(site))) return;
+    if (location.port && !(site === 'h5cloud.17wanxiao.com' && location.port === '18443')) return;
+    const enabled = $dark;
+    const flag = 'data-campus-dark';
+    const id = 'campus-web-palette';
+    const existing = document.getElementById(id);
+    if (!enabled) {
+        root.removeAttribute(flag);
+        if (existing) existing.dispatchEvent(new Event('campus-stop'));
+        return;
+    }
+    if (existing || !document.head || !document.body) return;
+    const login = site === 'kys.zzuli.edu.cn' && location.pathname === '/cas/login';
+    const broadband = site === 'zzzh.net.cn' && location.pathname.startsWith('/index/pay/index');
+    const css = document.createElement('style');
+    css.id = id;
+    css.textContent = `
+        html[data-campus-dark] { color-scheme:dark!important }
+        html[data-campus-dark],html[data-campus-dark] body {
+            background-color:#000!important; color:#f5f5f7!important;
+        }
+        [data-campus-ui~="panel"] {background-color:#1c1c1e!important; border-color:#38383a!important}
+        [data-campus-ui~="field"] {background-color:#2c2c2e!important; border-color:#48484a!important}
+        [data-campus-ui~="ink"] {color:#f5f5f7!important}
+        [data-campus-ui~="link"] {color:#64adff!important}
+        [data-campus-ui~="dim"] {color:#b6b6bb!important}
+        [data-campus-ui~="accent"] {background-color:#481b1e!important}
+        [data-campus-ui~="photo"] {background-color:#756165!important; background-blend-mode:multiply!important}
+        [data-campus-banner],[data-campus-banner] * {color:#121923!important}
+        html[data-campus-dark] :is(input,textarea)::placeholder {color:#aeaeb2!important}
+    `;
+    // Only inspect paint properties. Preserve media, status colours and selected controls.
+    const key = 'data-campus-ui';
+    const skip = 'img,video,canvas,svg,iframe,script,style,noscript,template,[role="img"]';
+    function rgb(value) {
+        const parts = value.match(/[\d.]+/g);
+        return parts && parts.length >= 3 ? parts.map(Number) : [0,0,0,0];
+    }
+    // The broadband header photo changes size when the rem layout is repaired.
+    function markBanner(el) {
+        const photo = el.querySelector(":scope > img");
+        const wide = el.offsetWidth >= innerWidth*.7 && el.offsetHeight >= 80 &&
+            el.offsetHeight <= innerWidth*.75;
+        el.toggleAttribute("data-campus-banner", wide && (getComputedStyle(el).backgroundImage.includes("url(") ||
+            (photo && photo.offsetWidth >= innerWidth*.7)));
+    }
+    const sizes = broadband && typeof ResizeObserver !== "undefined" ?
+        new ResizeObserver(entries => entries.forEach(entry => markBanner(entry.target))) : null;
+    function paint(nodes) {
+        const changes = [];
+        for (const el of nodes) {
+            if (!el.isConnected || !(el instanceof HTMLElement) || el.matches(skip)) continue;
+            const style = getComputedStyle(el);
+            const [r,g,b,a=1] = rgb(style.backgroundColor);
+            const [x,y,z,opacity=1] = rgb(style.color);
+            const tones = [];
+            if (broadband && (style.backgroundImage.includes("url(") || el.querySelector(":scope > img"))) {
+                markBanner(el);
+                if (sizes) sizes.observe(el);
+            }
+            if (login && style.backgroundImage.includes("url(") && el.offsetHeight > innerHeight*.5) {
+                tones.push("photo");
+            }
+            const light = Math.min(r,g,b) > 168 && Math.max(r,g,b)-Math.min(r,g,b) < 55;
+            if (light && a > .35) {
+                tones.push(el.matches('input,textarea,select,button') ? 'field' : 'panel');
+            } else if (login && a > .5 && r > g*1.6 && r > b*1.6 && el.offsetHeight > innerHeight*.45) {
+                tones.push('accent');
+            }
+            const peak = Math.max(x,y,z);
+            if (opacity > .1 && peak < 176 && peak-Math.min(x,y,z) < 60) {
+                tones.push(el.matches('a[href]') ? 'link' : peak < 100 ? 'ink' : 'dim');
+            }
+            if (tones.length) changes.push([el,tones.join(' ')]);
+        }
+        for (const [el,tone] of changes) el.setAttribute(key,tone);
+    }
+    if (login) css.textContent += 'html[data-campus-dark],html[data-campus-dark] body{background-color:#281518!important;background-blend-mode:multiply!important}';
+    const body = document.body;
+    root.setAttribute(flag,'');
+    document.head.appendChild(css);
+    paint(body.querySelectorAll('*'));
+    // A SPA can insert the entire view after onPageFinished. Batch new subtrees
+    // without observing our own markers or repeatedly walking the whole document.
+    const queued = new Set();
+    const updated = new Set();
+    let frame = 0;
+    function flush() {
+        frame = 0;
+        const nodes = new Set();
+        for (const el of queued) {
+            if (!el.isConnected || nodes.has(el)) continue;
+            nodes.add(el);
+            el.querySelectorAll('*').forEach(child => nodes.add(child));
+        }
+        for (const el of updated) {
+            el.removeAttribute(key);
+            nodes.add(el);
+        }
+        updated.clear();
+        queued.clear();
+        paint(nodes);
+    }
+    const observer = new MutationObserver(records => {
+        for (const record of records) {
+            if (record.type === 'attributes') updated.add(record.target);
+            for (const el of record.addedNodes) if (el.nodeType === 1) queued.add(el);
+        }
+        if ((queued.size || updated.size) && !frame) frame = requestAnimationFrame(flush);
+    });
+    observer.observe(body,{subtree:true,childList:true,attributeFilter:['class']});
+    css.addEventListener('campus-stop', () => {
+        observer.disconnect();
+        if (sizes) sizes.disconnect();
+        document.querySelectorAll("[data-campus-banner]").forEach(el => el.removeAttribute("data-campus-banner"));
+        cancelAnimationFrame(frame);
+        document.querySelectorAll('[data-campus-ui]').forEach(el => el.removeAttribute(key));
+        css.remove();
+    },{once:true});
 })()"""

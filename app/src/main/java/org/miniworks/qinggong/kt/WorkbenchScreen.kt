@@ -45,7 +45,8 @@ internal fun WorkbenchScreen(portal: Portal, visible: Boolean, close: () -> Unit
     Box(if (visible) Modifier else Modifier.clearAndSetSemantics {}) {
         FullScreenPane(title, back) {
             Box(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 10.dp)) {
-                TextAction(if (kind == null) "关闭" else "返回", Modifier.align(Alignment.CenterStart), back)
+                if (kind == null) TextAction("关闭", Modifier.align(Alignment.CenterStart), back)
+                else BackButton(Modifier.align(Alignment.CenterStart), back)
                 Text(title, Modifier.align(Alignment.Center), style = Type.headline)
                 Box(Modifier.align(Alignment.CenterEnd).action(if (kind == null) "刷新工作台" else "刷新列表") {
                     if (kind == null) refresh++ else reload++

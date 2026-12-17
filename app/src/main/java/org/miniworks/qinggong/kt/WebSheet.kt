@@ -28,7 +28,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -122,17 +121,18 @@ private fun ColumnScope.WebContent(target: WebTarget, library: ServiceLibrary, v
     var loginTabs by remember(attempt) { mutableStateOf(false) }
     var wallet by remember(attempt) { mutableStateOf<WalletLink?>(null) }
     val dark = colors.surface.luminance() < .5f
-    var lightOverride by remember { mutableStateOf(false) }
+    var pageDark by remember(dark) { mutableStateOf(dark) }
     val canTheme = !qr
-    val webDark = dark && canTheme && !lightOverride
+    val webDark = pageDark && canTheme
     val currentDark by rememberUpdatedState(webDark)
     fun applyAppearance(view: WebView, url: String?) {
         val useDark = currentDark && !walletGateway(url.orEmpty())
-        if (android.os.Build.VERSION.SDK_INT >= 33)
-            view.settings.isAlgorithmicDarkeningAllowed = useDark
         view.setBackgroundColor(if (useDark) 0xff1c1c1e.toInt() else android.graphics.Color.WHITE)
         if (canTheme && url?.startsWith("https://") == true && !walletGateway(url))
             view.evaluateJavascript(webAppearance(useDark), null)
+    }
+    LaunchedEffect(web, webDark) {
+        web?.let { applyAppearance(it, it.url) }
     }
     fun previousPage() {
         val view = web
@@ -190,26 +190,14 @@ private fun ColumnScope.WebContent(target: WebTarget, library: ServiceLibrary, v
     var qrState by remember { mutableStateOf<QrResult?>(null) }
     var powerResult by remember { mutableStateOf(PowerResult.Waiting) }
     var powerRetry by remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 10.dp)) {
-        TextAction("返回", Modifier.align(Alignment.CenterStart), ::previousPage)
-        Text(if (qrState == null) target.title else "扫码登录", Modifier.align(Alignment.Center)
-            .padding(horizontal = when {
-                dark && grid -> 108.dp
-                dark && target.service && allowReload -> 100.dp
-                target.service || dark -> 78.dp
-                else -> 56.dp
-            }),
-            style = Type.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Row(Modifier.align(Alignment.CenterEnd)) {
-            if (dark && canTheme)
-                TextAction(if (lightOverride) "深色" else "浅色") { lightOverride = !lightOverride }
-            if (grid && safeHttps(target.url)) TextAction("浏览器") {
-                runCatching { hostContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(target.url))) }
-            }
-            if (target.service) FavoriteButton(library, target.title)
-            if (allowReload) Box(Modifier.action("重载") { attempt++ }, Alignment.Center) {
-                Icon(Icons.Outlined.Refresh, null, Modifier.size(25.dp), colors.primary)
-            }
+    WebToolbar(if (qrState == null) target.title else "扫码登录", ::previousPage) {
+        if (canTheme) WebThemeButton(webDark) { pageDark = !pageDark }
+        if (grid && safeHttps(target.url)) TextAction("浏览器") {
+            runCatching { hostContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(target.url))) }
+        }
+        if (target.service) FavoriteButton(library, target.title)
+        if (allowReload) Box(Modifier.action("重载") { attempt++ }, Alignment.Center) {
+            Icon(Icons.Outlined.Refresh, null, Modifier.size(25.dp), colors.primary)
         }
     }
     Hairline()
@@ -337,9 +325,8 @@ private fun ColumnScope.WebContent(target: WebTarget, library: ServiceLibrary, v
                 // Some WebView providers draw the initial blank frame outside their bounds.
                 modifier = Modifier.fillMaxSize().clipToBounds(),
                 factory = { context ->
-                    val themed = if (dark && canTheme)
-                        android.view.ContextThemeWrapper(context, android.R.style.Theme_Material_NoActionBar)
-                    else android.view.ContextThemeWrapper(context, android.R.style.Theme_Material_Light_NoActionBar)
+                    // A stable base keeps page overrides reversible without reloading a form.
+                    val themed = android.view.ContextThemeWrapper(context, android.R.style.Theme_Material_Light_NoActionBar)
                     WebView(themed).apply {
                         web = this
                         settings.javaScriptEnabled = true
@@ -506,7 +493,6 @@ private fun ColumnScope.WebContent(target: WebTarget, library: ServiceLibrary, v
                         }
                     }
                 },
-                update = { view -> applyAppearance(view, view.url) },
                 onReset = null,
                 onRelease = {
                     if (web === it) web = null

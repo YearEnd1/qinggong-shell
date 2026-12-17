@@ -39,14 +39,53 @@ for (const unsafe of ["javascript:alert(1)", "https://other.example/changePhone.
 assert.deepEqual(route(home.replace("kys.", "fake."), "./changePhone.html"), []);
 assert.deepEqual(route(home.replace("userinfo.html","changePhone.html"), "./changePhone.html"), []);
 assert.deepEqual(route(home, "./changePhone.html", 61), []);
-const attrs = {};
-const root = {style:{}, toggleAttribute(k, v) { attrs[k] = v; }};
-for (const dark of [true,false]) {
-    const js = script("fun webAppearance").replaceAll("$dark", String(dark));
-    vm.runInNewContext(js, {location:new URL(home), document:{documentElement:root}});
-    assert.equal(attrs["data-campus-dark"], dark);
-    assert.equal(root.style.colorScheme, dark ? "dark" : "only light");
-    vm.runInNewContext(js, {location:new URL("https://other.example/"), document:{documentElement:{}}});
+async function checkPalette(page) {
+    // Test the raw HTTP guard without a browser automatically upgrading to HTTPS.
+    vm.runInNewContext(script("fun webAppearance").replaceAll("$dark","true"), {
+        location:new URL("http://info.zzuli.edu.cn/"), document:{documentElement:{}}
+    });
+    const theme = dark => page.evaluate(script("fun webAppearance").replaceAll("$dark", String(dark)));
+    const css = (target, prop) => page.locator(target).evaluate((el, name) => getComputedStyle(el)[name], prop);
+    const flush = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    for (const url of ["https://kys.zzuli.edu.cn/cas/login", "https://zzzh.net.cn/index/pay/index",
+        "https://h5cloud.17wanxiao.com:18443/", "https://ecardh5.17wanxiao.com/", "https://info.zzuli.edu.cn/"]) {
+        await page.goto(url);
+        await page.setContent(`<style>body{background:white;color:#333}
+            .card{background:white;color:#222}.selected{background:#0575df;color:white}</style>
+            <header style="background-image:url(data:,);height:30px"><strong>校园</strong></header>
+            <div class="card"><input value="sample"><img><canvas></canvas><span style="color:#777">内容</span></div>`);
+        await theme(true);
+        await theme(true);
+        assert.equal(await page.locator("#campus-web-palette").count(), 1);
+        if (url.includes("zzzh.net.cn")) {
+            await page.evaluate(() => document.querySelector("header").style.height = "120px");
+            await flush();
+            assert.equal(await css("strong","color"), "rgb(18, 25, 35)");
+        }
+        assert.equal(await css(".card","backgroundColor"), "rgb(28, 28, 30)");
+        assert.equal(await css(".card","color"), "rgb(245, 245, 247)");
+        assert.equal(await css("span","color"), "rgb(182, 182, 187)");
+        assert.equal(await page.locator("img[data-campus-ui],canvas[data-campus-ui]").count(), 0);
+        await page.evaluate(() => {
+            document.querySelector(".card").classList.add("selected");
+            document.body.insertAdjacentHTML("beforeend", '<section class="card">异步内容</section>');
+        });
+        await flush();
+        assert.equal(await css(".selected","backgroundColor"), "rgb(5, 117, 223)");
+        assert.equal(await css("section","backgroundColor"), "rgb(28, 28, 30)");
+        await theme(false);
+        await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<article class="card"></article>'));
+        await flush();
+        assert.equal(await page.locator("[data-campus-ui],[data-campus-banner],[data-campus-dark],#campus-web-palette").count(), 0);
+        assert.equal(await css("section","backgroundColor"), "rgb(255, 255, 255)");
+        assert.equal(await page.locator("input").inputValue(), "sample");
+    }
+    for (const url of ["https://wx.tenpay.com/", "https://mclient.alipay.com/",
+        "https://kys.zzuli.edu.cn.example.org/", "https://zzzh.net.cn:8443/"]) {
+        await page.goto(url);
+        await theme(true);
+        assert.equal(await page.locator("[data-campus-dark],#campus-web-palette").count(), 0, page.url());
+    }
 }
 async function checkMobile() {
     const {chromium} = require("playwright-core");
@@ -83,6 +122,7 @@ async function checkMobile() {
             }
         }
         assert.deepEqual(requests, [home, origin + base + "changePhone.html"]);
+        await checkPalette(page);
     } finally { await browser.close(); }
 }
 checkMobile().then(() => console.log("Account navigation, mobile layout and theme checks passed"))

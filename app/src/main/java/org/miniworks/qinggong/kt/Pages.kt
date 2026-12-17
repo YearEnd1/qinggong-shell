@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -53,15 +52,7 @@ fun Page(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().heightIn(min = 44.dp)) {
-            if (onBack != null) {
-                Row(
-                    Modifier.align(Alignment.CenterStart).padding(start = 10.dp).action("返回", onBack),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, null, Modifier.size(25.dp), colors.primary)
-                    Text("返回", color = colors.primary)
-                }
-            }
+            if (onBack != null) BackButton(Modifier.align(Alignment.CenterStart).padding(start = 6.dp), onBack)
             if (collapsed) {
                 Text(title, Modifier.align(Alignment.Center).semantics { heading() }, style = Type.headline)
                 HorizontalDivider(Modifier.align(Alignment.BottomCenter), thickness = .5.dp, color = colors.outline)
