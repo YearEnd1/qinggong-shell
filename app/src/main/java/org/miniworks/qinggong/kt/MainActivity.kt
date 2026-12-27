@@ -249,8 +249,12 @@ private fun App(portal: Portal, appearance: Appearance, onAppearance: (Appearanc
         val epoch = gate.invalidate()
         authJob = scope.launch {
             jobs.joinAll()
-            val cookie = portal.sessionCookie()
-            val status = if (cookie == null) Session.SignedOut else portal.check()
+            var cookie = portal.sessionCookie()
+            var status = if (cookie == null) Session.SignedOut else portal.check()
+            if (status != Session.SignedIn && portal.hasCasTicket()) {
+                status = ensurePortalSession(context, portal)
+                cookie = portal.sessionCookie()
+            }
             if (status == Session.SignedOut) {
                 if (gate.current(epoch)) login()
                 return@launch
@@ -261,20 +265,51 @@ private fun App(portal: Portal, appearance: Appearance, onAppearance: (Appearanc
                 notice("校园登录状态暂时无法确认")
                 return@launch
             }
-            portal.expired = { sid ->
-                if (gate.current(epoch) && cookie == sid) logout(false)
-            }
-            val access = try {
+            var access = try {
                 gate.authorize(epoch, { portal.sessionCookie() == cookie }, portal::identity) {
                     schoolEntries(portal)
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { null }
+            if (access == null && gate.current(epoch) && portal.hasCasTicket()) {
+                val recovered = ensurePortalSession(context, portal)
+                cookie = portal.sessionCookie()
+                if (recovered == Session.SignedIn && cookie != null && gate.current(epoch)) {
+                    access = try {
+                        gate.authorize(epoch, { portal.sessionCookie() == cookie }, portal::identity) {
+                            schoolEntries(portal)
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                }
+            }
             if (!gate.current(epoch)) return@launch
             if (access == null) {
                 session = Session.Unknown
                 notice("校园账号未核实，请重新登录")
                 return@launch
+            }
+            portal.expired = { sid ->
+                if (gate.current(epoch) && portal.sessionCookie() == sid && verifyJob?.isActive != true) {
+                    verifyJob = scope.launch {
+                        val refreshed = ensurePortalSession(context, portal)
+                        if (!gate.current(epoch)) return@launch
+                        when (refreshed) {
+                            Session.SignedIn -> {
+                                val newCookie = portal.sessionCookie()
+                                if (newCookie != null) {
+                                    cookie = newCookie
+                                    notice("校园登录已自动续期")
+                                }
+                            }
+                            Session.SignedOut -> {
+                                session = Session.SignedOut
+                                notice("校园登录已过期，请重新登录")
+                            }
+                            Session.Unknown -> notice("校园网络暂时不可用，登录状态已保留")
+                        }
+                    }
+                }
             }
             val store = PowerStore(app, access)
             store.restore()
@@ -298,12 +333,23 @@ private fun App(portal: Portal, appearance: Appearance, onAppearance: (Appearanc
                 verifyJob = scope.launch {
                     val owner = portal.identity()?.let(::ownerId)
                     if (power !== store) return@launch
-                    if (!store.ready() || (owner != null && owner != store.access.owner)) logout(false)
-                    else if (owner == null) {
-                        detach()
-                        session = Session.Unknown
+                    if (!store.ready()) return@launch
+                    if (owner != null) {
+                        if (owner != store.access.owner) logout(false)
+                    } else {
+                        val status = ensurePortalSession(context, portal)
+                        if (power !== store) return@launch
+                        if (status == Session.SignedIn) {
+                            val again = portal.identity()?.let(::ownerId)
+                            if (again != null && again != store.access.owner) logout(false)
+                        } else if (status == Session.SignedOut) {
+                            session = Session.SignedOut
+                        }
                     }
                 }
+            } else if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                CookieManager.getInstance().flush()
             }
         }
         lifecycle.addObserver(observer)

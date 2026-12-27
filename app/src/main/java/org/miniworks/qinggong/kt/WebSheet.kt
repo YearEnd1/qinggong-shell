@@ -299,10 +299,12 @@ private fun ColumnScope.WebContent(target: WebTarget, library: ServiceLibrary, v
                     syncSchedule(view, { failed = true }, onSynced)
                     return@LaunchedEffect
                 }
-                while (!confirmed && !exchanging) {
-                    val current = cookiePair(cookies.getCookie(CAS), "CASTGC")
-                    if (current != null && current != initial) break
-                    delay(500)
+                if (initial == null) {
+                    while (!confirmed && !exchanging) {
+                        val current = cookiePair(cookies.getCookie(CAS), "CASTGC")
+                        if (current != null && current != initial) break
+                        delay(500)
+                    }
                 }
                 if (!exchanging) {
                     exchanging = true
@@ -311,7 +313,7 @@ private fun ColumnScope.WebContent(target: WebTarget, library: ServiceLibrary, v
                 }
                 // A portal redirect or a stored cookie alone cannot establish a live session.
                 val portal = Portal(cookies)
-                val verified = withTimeoutOrNull(25_000) {
+                val verified = withTimeoutOrNull(if (initial != null) 120_000 else 25_000) {
                     var interval = 500L
                     do {
                         delay(interval)

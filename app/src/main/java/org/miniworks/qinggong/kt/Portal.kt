@@ -25,6 +25,7 @@ class Portal(private val cookies: CookieManager) {
     }
 
     internal fun sessionCookie() = cookiePair(cookies.getCookie(MESSAGES), "sid")
+    internal fun hasCasTicket() = cookiePair(cookies.getCookie(CAS), "CASTGC") != null
     internal var expired: ((String) -> Unit)? = null
     internal suspend fun identity() = post("identity",
         "https://portal.zzuli.edu.cn/portal/sso/getSession?menu=false",
